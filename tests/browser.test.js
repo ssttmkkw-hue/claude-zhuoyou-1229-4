@@ -42,7 +42,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await cmd('Page.navigate', { url }); await sleep(250);
     await layout('首页' + w); await shot('home-' + w);
     await click('[data-a=tutorial]');
-    for (let i = 0; i < 7; i++) { await layout('教程' + w + '-' + i); if (w === 390 || w === 320) await shot(`tut-${w}-${i + 1}`); await click('.tut .two button:last-child'); }
+    for (let i = 0; i < 8; i++) { await layout('教程' + w + '-' + i); if (w === 390 || w === 320) await shot(`tut-${w}-${i + 1}`); await click('.tut .two button:last-child'); }
     await click('[data-v=lake]'); await ev(`document.querySelector('#seed').value='布局'`); await click('[data-a=new]');
     if (await ev('dlg.open')) await click('#dlg .risk');
     const r = await layout('对局' + w); console.log(`  ${w}×${h} 棋格 ${r.cell.toFixed(1)}px`);
@@ -63,7 +63,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   for (const [w, h] of [[568, 320], [844, 390]]) { await size(w, h); await goTry(); await layout('横屏试放' + w); await click('[data-c="22"]'); await click('[data-a=tryturn]'); await shot('land-try-' + w);
     A.ok(await ev('document.documentElement.scrollHeight<=innerHeight'), '横屏试放页需要滚动 ' + w);
     await click('[data-a=home]'); await click('[data-a=tutorial]');
-    for (let i = 0; i < 7; i++) { await layout('横屏教程' + w + '-' + i); await shot(`land-tut-${w}-${i + 1}`); await click('.tut .two button:last-child'); }
+    for (let i = 0; i < 8; i++) { await layout('横屏教程' + w + '-' + i); A.ok(await ev('document.documentElement.scrollHeight<=innerHeight'), `横屏教程第 ${i + 1} 页需要滚动 ${w}`); await shot(`land-tut-${w}-${i + 1}`); await click('.tut .two button:last-child'); }
     await click('[data-a=tutorial]'); }
   await click('[data-a=home]');
   console.log('✔ 教程试放、棋格读屏文字');
@@ -152,6 +152,48 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await sleep(460); await click('[data-a=retry]'); const t = await state(); A.equal(t.seed, s.seed); A.equal(t.round, 1);
     console.log(`✔ ${mode} 全局 ${rounds} 轮：${total} 分；明细合计一致；同种子重试`);
   }
+  // 返回键：历史后退逐级返回，对局中先确认
+  const back = async () => { await ev('history.back()'); await sleep(120); };
+  const isHome = () => ev(`!!document.querySelector('.home')`);
+  await cmd('Page.navigate', { url }); await sleep(250);
+  await click('[data-a=tutorial]'); await click('[data-a=next]'); await back(); A.equal(await isHome(), true, '教程返回首页');
+  await click('[data-a=resume]'); await click('[data-a=score]'); await back(); A.equal(await ev('app.className'), 'play', '明细返回对局');
+  await back(); A.equal(await ev('dlg.open'), true); A.equal(await ev('app.className'), 'play'); await back(); A.equal(await ev('dlg.open'), false); A.equal(await ev('app.className'), 'play');
+  await back(); await click('#dlg button:nth-child(2)'); await sleep(120); A.equal(await isHome(), true); A.equal(await ev('history.state'), null);
+  await ev(`document.querySelector('[data-a=resume]').click();document.querySelector('[data-a=quit]').click();document.querySelector('#dlg button:nth-child(2)').click();document.querySelector('[data-a=resume]').click()`); // 退出后立刻再进
+  await sleep(150); A.equal(await ev('dlg.open'), false); A.equal(await ev('app.className'), 'play'); await back(); A.equal(await ev('dlg.open'), true); await click('#dlg .main');
+  const deep = await ev('history.length'); for (let i = 0; i < 3; i++) { await click('[data-a=quit]'); await click('#dlg button:nth-child(2)'); await sleep(100); await click('[data-a=resume]'); } A.equal(await ev('history.length'), deep, '历史记录不堆积');
+  console.log('✔ 返回键逐级返回');
+
+  // 战绩：三局各一条；从战绩重试不得直接覆盖未完成的对局
+  await click('[data-v=d0]'); await click('[data-c][tabindex="0"]'); await sleep(260); await click('[data-a=confirm]');
+  const unfinished = JSON.stringify(await state());
+  await click('[data-a=quit]'); await click('#dlg button:nth-child(2)'); await sleep(100);
+  await click('[data-a=records]'); A.equal(await ev(`document.querySelectorAll('[data-a=open]').length`), 3); await layout('战绩'); await shot('records');
+  await click('[data-a=open][data-v="2"]'); A.match(await text('.top'), /seed-base/); await layout('战绩回看'); await sleep(460); await click('[data-a=retry]'); A.equal(await ev('dlg.open'), true); await click('#dlg .main'); A.equal(JSON.stringify(await state()), unfinished);
+  await back(); A.equal(await text('h1'), '战绩'); await back(); A.equal(await isHome(), true);
+
+  // 同题挑战：打开链接、接受、打完后比分；同种子次数
+  const bot = async () => { for (let i = 0; i < 9 && !(await state()).done; i++) { // 引擎代打到只剩最后一次「结束」
+    await ev(`(()=>{const s=JSON.parse(localStorage.getItem('yunduan.game'));for(;;){for(let p;(p=Engine.pending(s)).length;){const a=Engine.placements(s,'d'+p[0]),c=Object.keys(a)[0];Engine.place(s,'d'+p[0],+c,a[c][0])}if(s.round===Engine.MODES[s.mode].rounds)break;Engine.endRound(s)}localStorage.setItem('yunduan.game',JSON.stringify(s))})()`);
+    await cmd('Page.navigate', { url: 'about:blank' }); await cmd('Page.navigate', { url }); await sleep(250); await click('[data-a=resume]'); await click('[data-a=end]'); } };
+  await cmd('Page.navigate', { url: 'about:blank' }); await cmd('Page.navigate', { url: url + '#base/-3/' + encodeURIComponent('云<b>1') }); await sleep(250);
+  A.match(await text('.invite'), /基础局，对方得了 −3 分/); A.equal(await ev(`document.querySelector('#seed').value`), '云<b>1'); A.equal(await ev('location.hash'), ''); await layout('挑战首页'); await shot('invite');
+  await click('[data-a=new]'); await click('#dlg .risk'); A.equal((await state()).seed, '云<b>1'); A.equal((await state()).mode, 'base'); await bot();
+  const first = await ev(`Engine.score(JSON.parse(localStorage.getItem('yunduan.game')).grid,'base').total`);
+  A.match(await text('.versus'), first > -3 ? /你赢了/ : first === -3 ? /打平/ : /还差/); A.doesNotMatch(await text('.versus'), /玩过/);
+  await sleep(460); await click('[data-a=retry]'); await bot(); A.match(await text('.versus'), /玩过 2 次/); await layout('同题结算'); await shot('versus');
+  await ev(`Object.defineProperty(navigator,'clipboard',{value:{writeText:t=>(window.copied=t,Promise.resolve())},configurable:true})`); await click('[data-a=share]'); await sleep(30);
+  A.match(await ev('copied'), /种子 云<b>1，我得了/); A.match(await text('#toast'), /已复制/);
+  await ev(`Object.defineProperty(navigator,'clipboard',{value:undefined})`); await click('[data-a=share]'); A.match(await ev(`dlg.querySelector('textarea').value`), /种子 云<b>1/); await shot('copy'); await click('#dlg .main');
+  // 对局中粘贴链接：回到首页，原对局保留；坏链接忽略
+  await sleep(460); await click('[data-a=again]'); await ev(`location.hash='#river/40/abc'`); await sleep(150); A.match(await text('.invite'), /溪流扩展，对方得了 40 分/); A.equal((await state()).done, false);
+  await click('[data-a=resume]'); A.equal(await ev('app.className'), 'play'); await click('[data-a=quit]'); await click('#dlg button:nth-child(2)'); await sleep(100);
+  for (const h of ['#river/40/%E4%B', '#foo/1/x', '#base/x/1']) { await cmd('Page.navigate', { url: 'about:blank' }); await cmd('Page.navigate', { url: url + h }); await sleep(200); A.equal(await ev(`!!document.querySelector('.invite')`), false, h); }
+  await click('[data-a=records]'); A.equal(await ev(`document.querySelectorAll('[data-a=open]').length`), 5); await click('[data-a=wipe]'); await click('#dlg .risk'); A.equal(await ev(`!!document.querySelector('[data-a=records]')`), false); A.equal((await state()).done, false);
+  await click('[data-a=resume]');
+  console.log('✔ 战绩、同题挑战链接与比分');
+
   // 键盘
   await ev(`document.querySelector('[data-v=d0]').focus()`);
   const press = async key => { const k = { Enter: ['Enter', 13, '\r'], r: ['KeyR', 82, 'r'], Escape: ['Escape', 27], ArrowRight: ['ArrowRight', 39], ArrowDown: ['ArrowDown', 40] }[key]; for (const type of ['keyDown', 'keyUp']) await cmd('Input.dispatchKeyEvent', { type, key, code: k[0], windowsVirtualKeyCode: k[1], text: type === 'keyDown' ? k[2] : undefined }); };
@@ -175,4 +217,4 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   await cmd('Page.navigate', { url }); await sleep(200); await ev(`localStorage.setItem('yunduan.game','{"v":1,"seed":"a"}')`); await cmd('Page.navigate', { url }); await sleep(200); A.equal(await text('h1'), '云端送水');
   A.deepEqual(errors, []); A.deepEqual(requests.filter(u => !/^(file|data):/.test(u)), []);
   console.log('✔ 无脚本错误、无网络请求');
-})().then(() => 0, e => { console.error('✖', e.message); return 1; }).then(c => { ch.on('exit', () => { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 }); process.exit(c); }); ch.kill(); });
+})().then(() => 0, e => { console.error('✖', e.stack); return 1; }).then(c => { ch.on('exit', () => { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 }); process.exit(c); }); ch.kill(); });

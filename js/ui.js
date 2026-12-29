@@ -12,6 +12,8 @@
 
   var g = null, sel = null, mode = store.get('mode'), lockUntil = 0, focus = null, newBest = false, at = null, byKey = false;
   // at：结算回看的轮次，null 为终局；byKey：最近一次操作来自键盘
+  var view = 'home', leaving = false, invite = null, usedHash = '', fromLog = false;
+  // view：当前页面；invite：链接带来的同题挑战 {m, seed, t}；fromLog：结算页是从战绩打开的
   if (!E.MODES[mode]) mode = 'base';
   // sel: {src, id, legal:{格:[朝向]}, c, k, backup}；backup 为改放前的本轮放置
 
@@ -36,6 +38,75 @@
     if (!dlg.open) dlg.showModal();
   }
 
+  /* ---------- 返回键：首页在底层，其余页面占一条历史记录 ---------- */
+  function inside() { return !!(history.state && history.state.inside); }
+  function nav(v) {
+    view = v;
+    if (leaving) return; // 等 popstate 到了再校正
+    try {
+      if (v === 'home') { if (inside()) { leaving = true; history.back(); } }
+      else if (!inside()) history.pushState({ inside: 1 }, '');
+    } catch (e) { leaving = false; }
+  }
+  function onPop() {
+    if (takeLink()) { leaving = false; if (dlg.open) dlg.close(); return home(); }
+    if (leaving) { leaving = false; if (view !== 'home') nav(view); return; }
+    if (view === 'home') return;
+    if (dlg.open) { dlg.close(); return nav(view); }
+    if (view === 'play') { nav(view); return quit(); }
+    if (view === 'detail') return ACT.back();
+    if (view === 'result' && fromLog) return records();
+    home();
+  }
+
+  /* ---------- 同题挑战链接：#模式/得分/种子，只在本地解析 ---------- */
+  function takeLink() {
+    var h = location.hash, m = /^#(base|river|lake)\/(-?\d{1,3})\/(.+)$/.exec(h), seed;
+    if (!m || h === usedHash) return false;
+    usedHash = h;
+    try { seed = decodeURIComponent(m[3]).trim().slice(0, 20); } catch (e) { return false; }
+    if (!seed) return false;
+    invite = { m: m[1], seed: seed, t: +m[2] };
+    mode = m[1]; store.set('mode', mode);
+    try { history.replaceState(null, '', location.href.split('#')[0]); usedHash = ''; } catch (e) { /* 保留地址，靠 usedHash 防重复 */ }
+    return true;
+  }
+  function share() {
+    var t = E.score(g.grid, g.mode).total, text = '云端送水' + E.MODES[g.mode].name + '，种子 ' + g.seed + '，我得了 ' + t + ' 分。用同一组骰面来比一比？';
+    if (location.protocol !== 'file:') text += '\n' + location.href.split('#')[0] + '#' + g.mode + '/' + t + '/' + encodeURIComponent(g.seed);
+    function manual() {
+      ask('复制同题挑战', '浏览器不允许自动复制，请长按文字手动复制。</p><textarea readonly rows="5" aria-label="挑战文字">' + esc(text) + '</textarea><p>', [{ t: '关闭', cls: 'main' }]);
+      dlg.querySelector('textarea').select();
+    }
+    try { navigator.clipboard.writeText(text).then(function () { toast('已复制，发给好友即可同题比分'); }, manual); } catch (e) { manual(); }
+  }
+
+  /* ---------- 战绩：最近 30 局，只存本机 ---------- */
+  function log() { var l = store.get('log'); return Array.isArray(l) ? l.filter(function (x) { return x && x.g && E.restore(x.g) && x.g.done; }) : []; }
+  function record() { store.set('log', [{ g: g, t: E.score(g.grid, g.mode).total, d: Date.now() }].concat(log()).slice(0, 30)); }
+  function records() {
+    var l = log(), best = store.get('best') || {};
+    fromLog = false; nav('log');
+    screen('', '<main class="page"><div class="top"><h1>战绩</h1><button data-a="home">返回</button></div><p class="muted">最近 ' + l.length + ' 局，点一局可回看。只存在这台设备上。</p><div class="list">' + l.map(function (x, i) {
+      var d = new Date(x.d);
+      return '<button data-a="open" data-v="' + i + '"><span>' + E.MODES[x.g.mode].name + (x.t === best[x.g.mode] ? '（最高）' : '') + '<small>' + (d.getMonth() + 1) + '月' + d.getDate() + '日 · 种子 ' + esc(x.g.seed) + '</small></span><b>' + num(x.t) + '</b></button>';
+    }).join('') + '</div><button class="risk" data-a="wipe">清空战绩</button></main>');
+  }
+  function open(i) {
+    var x = log()[i];
+    if (!x) return;
+    g = E.restore(x.g); at = null; focus = null; newBest = false; fromLog = true;
+    result(); window.scrollTo(0, 0);
+  }
+  function wipe() {
+    ask('清空战绩？', '所有对局记录会被删除，各模式最高分保留。', [{ t: '清空', cls: 'risk', f: function () {
+      store.del('log');
+      var old = E.restore(store.get('game'));
+      if (old && old.done) store.del('game');
+      home();
+    } }, { t: '返回', cls: 'main' }]);
+  }
+
   /* ---------- 首页 ---------- */
   function sample() {
     var grid = new Array(49).fill(null);
@@ -46,18 +117,23 @@
   }
   function home() {
     g = E.restore(store.get('game')); sel = null;
-    var best = store.get('best') || {};
-    at = null;
+    var best = store.get('best') || {}, going = g && !g.done;
+    at = null; newBest = false; fromLog = false;
+    if (g && g.done && !log().length) record(); // 旧版本存下的结算并入战绩
+    nav('home');
     screen('', '<main class="home"><h1>云端送水</h1><div class="hero">' + A.board(sample(), { label: '一座已接通花园的浮岛' }) + '</div><div class="side">' +
-      (g && !g.done ? '<button class="main" data-a="resume">继续：' + E.MODES[g.mode].name + '第 ' + g.round + ' 轮</button>' : '') +
+      (invite ? '<p class="invite"><b>同题挑战</b>：' + E.MODES[invite.m].name + '，对方得了 ' + num(invite.t) + ' 分。</p>' : '') +
+      (going ? '<button class="' + (invite ? '' : 'main') + '" data-a="resume">继续：' + E.MODES[g.mode].name + '第 ' + g.round + ' 轮</button>' : '') +
       '<div class="modes" role="group" aria-label="模式">' + Object.keys(E.MODES).map(function (k) {
         return '<button data-a="mode" data-v="' + k + '" aria-pressed="' + (k === mode) + '">' + E.MODES[k].name + '<small>' + E.MODES[k].rounds + ' 轮 · 最高 ' + (k in best ? best[k] : '—') + '</small></button>';
       }).join('') + '</div>' +
-      '<div class="seed"><label for="seed">种子</label><input id="seed" maxlength="20" autocomplete="off" placeholder="留空则随机"></div>' +
-      '<div class="two"><button data-a="tutorial">图解教程</button><button class="' + (g && !g.done ? '' : 'main') + '" data-a="new">开始新局</button></div>' + (g && g.done ? '<button data-a="resume">查看上一局结算</button>' : '') + '</div></main>');
+      '<div class="seed"><label for="seed">种子</label><input id="seed" maxlength="20" autocomplete="off" placeholder="留空则随机" value="' + (invite ? esc(invite.seed) : '') + '"></div>' +
+      '<div class="two"><button data-a="tutorial">图解教程</button><button class="' + (going && !invite ? '' : 'main') + '" data-a="new">' + (invite ? '接受挑战' : '开始新局') + '</button></div>' + (log().length ? '<button data-a="records">战绩</button>' : '') + '</div></main>');
   }
   function start(seed, m) {
-    g = E.newGame(seed, m); sel = null; lockUntil = 0; at = null;
+    g = E.newGame(seed, m); sel = null; focus = null; newBest = false; fromLog = false; lockUntil = 0; at = null;
+    if (invite && invite.seed === g.seed && invite.m === m) store.set('goal', invite);
+    invite = null;
     save(); play();
   }
   function askNew(seed, m) {
@@ -79,6 +155,7 @@
   }
   function play() {
     if (g.done) return result();
+    nav('play');
     var grid = gridNow(), ghost = null, view = grid;
     var dice = E.roundDice(g), wait = E.pending(g);
     if (sel && sel.c != null) {
@@ -176,6 +253,7 @@
       var best = store.get('best') || {}, t = E.score(g.grid, g.mode).total;
       newBest = !(g.mode in best) || t > best[g.mode];
       if (newBest) { best[g.mode] = t; store.set('best', best); }
+      record();
     }
     save(); play();
     toastEl.className = '';
@@ -202,10 +280,18 @@
     return r;
   }
   function num(p) { return p < 0 ? '−' + -p : String(p); }
+  // 同题比较：好友链接里的分数，以及这颗种子的历次成绩
+  function versus(t) {
+    var a = [], goal = store.get('goal'), l = log().filter(function (x) { return x.g.seed === g.seed && x.g.mode === g.mode; });
+    if (goal && goal.seed === g.seed && goal.m === g.mode) a.push('对方 ' + num(goal.t) + ' 分，' + (t === goal.t ? '打平了' : t > goal.t ? '你赢了 ' + (t - goal.t) + ' 分' : '还差 ' + (goal.t - t) + ' 分'));
+    if (l.length > 1) a.push('这颗种子玩过 ' + l.length + ' 次，最高 ' + num(Math.max.apply(null, l.map(function (x) { return x.t; }))) + ' 分');
+    return a.length ? '<p class="versus">' + a.join('<br>') + '</p>' : '';
+  }
   function result() {
     var live = !g.done, last = E.MODES[g.mode].rounds, now = live || at === null ? last : at;
     var grid = live ? E.board(g).grid : g.grid.map(function (t) { return t && t.r <= now ? t : null; });
     var total = live || now === last ? null : E.score(g.grid, g.mode).total, s = E.score(grid, g.mode), rs = rows(s, g.mode), mine = [];
+    nav(live ? 'detail' : 'result');
     if (total === null) total = s.total; else grid.forEach(function (t, c) { if (t && t.r === now) mine.push(c); });
     var f = rs.filter(function (r) { return r.k === focus; })[0], cap = now === last ? '终局' : '第 ' + now + ' 轮后';
     show('', '<main class="page res"><div class="top"><h1>' + (live ? '当前 ' : '本局 ') + num(total) + ' 分</h1>' +
@@ -213,15 +299,17 @@
       A.board(grid, { score: s, focus: f && f.c, mine: mine, leaks: s.leaks, read: 1, label: live ? '当前水路' : cap + '的水路' }) + '<div class="side">' +
       (live ? '' : '<div class="replay" role="group" aria-label="按轮回看"><button data-a="step" data-v="-1" aria-label="上一轮"' + (now > 1 ? '' : ' disabled') + '>◀</button>' +
         '<span aria-live="polite"><b>' + cap + '</b> · ' + num(s.total) + ' 分</span><button data-a="step" data-v="1" aria-label="下一轮"' + (now < last ? '' : ' disabled') + '>▶</button></div>') +
+      (live ? '' : versus(total)) +
       '<p class="muted">点一项，可在图上看对应水路。</p><div class="list">' + rs.map(function (r) {
         return '<button data-a="focus" data-v="' + r.k + '" aria-pressed="' + (r === f) + '"><span>' + r.t + '<small>' + r.d + '</small></span><b class="' + (r.p < 0 ? 'neg' : '') + '">' + num(r.p) + '</b></button>';
       }).join('') + '<div class="sum"><span>' + (live || now === last ? '总分' : cap) + '</span><b>' + num(s.total) + '</b></div></div>' +
-      (live ? '' : '<div class="two"><button data-a="retry">同种子重试</button><button class="main" data-a="again">新局</button></div><button data-a="home">回到首页</button>') + '</div></main>');
+      (live ? '' : '<div class="two"><button data-a="retry">同种子重试</button><button class="main" data-a="again">新局</button><button data-a="share">复制挑战</button><button data-a="' + (fromLog ? 'records">返回战绩' : 'home">回到首页') + '</button></div>') + '</div></main>');
   }
 
   /* ---------- 图解教程 ---------- */
   function mini(list) { var gr = new Array(49).fill(null); list.forEach(function (a) { gr[E.at(a[0], a[1])] = { id: a[2], o: a[3] }; }); return gr; }
   function demo(ids) { return '<div class="demo">' + ids.map(function (i) { return '<div>' + A.icon(i) + E.TILES[i].name + '</div>'; }).join('') + '</div>'; }
+  function pic(html) { return '<div class="pic">' + html + '</div>'; } // 横屏时放左侧
   // 试放：独立的小棋盘，不影响对局与存档
   var TRY = { id: 'channelL', c: E.at(1, 3) }, trial;
   function tryReset() { trial = { grid: mini([[1, 0, 'channelI', 0], [1, 1, 'channelI', 0], [1, 2, 'channelI', 0], [0, 3, 'channelI', 1]]), c: null, k: 0, legal: {}, done: false };
@@ -261,7 +349,7 @@
       return A.board(sample(), { label: '示例：花园已连通' }) + '<div class="txt"><p>岛边有 12 座花园，6 座接水渠，6 座接铜管。同一张网络连通的花园越多，分数越高。连通后，花苞会开花。</p><p>基础局共 7 轮。</p></div>';
     }],
     ['四颗骰都要放', function () {
-      return demo(E.DIE_A) + demo(E.DIE_B) + '<ul><li>三颗骰掷出直、弯、三通，一颗掷出跨线桥或泵站。</li><li>四颗骰能放就必须放。实在接不上的，骰上会显示 ✕，可以跳过。</li><li>本轮内可撤销或改放，结束本轮后固定。</li><li>泵站连接水渠和铜管。跨线桥只是交叉，两边不相通。</li></ul>';
+      return pic(demo(E.DIE_A) + demo(E.DIE_B)) + '<ul class="txt"><li>三颗骰掷出直、弯、三通，一颗掷出跨线桥或泵站。</li><li>四颗骰能放就必须放。实在接不上的，骰上会显示 ✕，可以跳过。</li><li>本轮内可撤销或改放，结束本轮后固定。</li><li>泵站连接水渠和铜管。跨线桥只是交叉，两边不相通。</li></ul>';
     }],
     ['怎样算接上', function () {
       var gr = mini([[1, 0, 'channelI', 0], [1, 1, 'channelL', 0]]), s = E.score(gr, 'base');
@@ -270,23 +358,27 @@
     }],
     ['试放一块', tryPage],
     ['六条特殊水路', function () {
-      return demo(E.SPECIALS) + '<ul><li>可在四颗骰之外加放，不强制。</li><li>每轮最多一条，全局最多三条。</li><li>每条只能用一次。</li></ul>';
+      return pic(demo(E.SPECIALS)) + '<ul class="txt"><li>可在四颗骰之外加放，不强制。</li><li>每轮最多一条，全局最多三条。</li><li>每条只能用一次。</li></ul>';
     }],
     ['结算', function () {
-      return '<table class="vals"><tr><th>花园</th><td>2</td><td>3</td><td>4</td><td>5</td><td>6</td><td>7</td></tr><tr><th>分数</th><td>4</td><td>8</td><td>12</td><td>16</td><td>20</td><td>24</td></tr></table>' +
+      function mark(cls, t) { return '<div><svg viewBox="-20 -20 40 36"><g class="leak' + cls + '"><path d="M0-15L15 12H-15Z"/><path class="ex" d="M0-6V3M0 7V8"/></g></svg>' + t + '</div>'; }
+      return pic('<table class="vals"><tr><th>花园</th><td>2</td><td>3</td><td>4</td><td>5</td><td>6</td><td>7</td></tr><tr><th>分数</th><td>4</td><td>8</td><td>12</td><td>16</td><td>20</td><td>24</td></tr></table>' +
         '<table class="vals"><tr><th>花园</th><td>8</td><td>9</td><td>10</td><td>11</td><td>12</td></tr><tr><th>分数</th><td>28</td><td>32</td><td>36</td><td>40</td><td>45</td></tr></table>' +
-        '<ul><li>每张网络分别计分。</li><li>最长水渠、最长铜管：每格 1 分，分支和绕圈不重复算。</li><li>中心 9 格：每占一格 1 分。</li><li>漏口：每处扣 1 分。通到岛外的端口不算漏口。</li></ul>' +
-        '<div class="demo"><div><svg viewBox="-20 -20 40 36"><g class="leak"><path d="M0-15L15 12H-15Z"/><path class="ex" d="M0-6V3M0 7V8"/></g></svg>黄色：还能接上</div><div><svg viewBox="-20 -20 40 36"><g class="leak dead"><path d="M0-15L15 12H-15Z"/><path class="ex" d="M0-6V3M0 7V8"/></g></svg>红色：已被堵死</div></div>';
+        '<div class="demo">' + mark('', '黄色：还能接上') + mark(' dead', '红色：已被堵死') + '</div>') +
+        '<ul class="txt"><li>每张网络分别计分。</li><li>最长水渠、最长铜管：每格 1 分，分支和绕圈不重复算。</li><li>中心 9 格：每占一格 1 分。</li><li>漏口：每处扣 1 分。通到岛外的端口不算漏口。</li></ul>';
     }],
-    ['两个扩展', function () {
-      return '<h2>溪流，6 轮</h2>' + demo(['riverI', 'riverL', 'riverR', 'riverP']) + '<p>每轮多两颗溪流骰，可放可不放，也不必相连。溪流不接花园。选一条溪流计分：每格 1 分，两端都到岛边再加 3 分。溪流断口也算漏口。</p>' +
-        '<h2>云池，6 轮</h2>' + demo(['lake1', 'lake2', 'lake3', 'pierP', 'pierR', 'pierB']) + '<p>每轮多两颗云池骰，可放可不放。同一云池的渡口互相连通。空格三面临池会自动灌满。最小的云池每格 1 分，池边不算漏口。</p>';
+    ['溪流扩展', function () {
+      return pic(demo(['riverI', 'riverL', 'riverR', 'riverP'])) + '<ul class="txt"><li>共 6 轮，每轮多两颗溪流骰，可放可不放，也不必相连。</li><li>溪流不接花园。</li><li>选一条溪流计分：每格 1 分，两端都到岛边再加 3 分。</li><li>溪流断口也算漏口。</li></ul>';
+    }],
+    ['云池扩展', function () {
+      return pic(demo(['lake1', 'lake2', 'lake3', 'pierP', 'pierR', 'pierB'])) + '<ul class="txt"><li>共 6 轮，每轮多两颗云池骰，可放可不放。</li><li>同一云池的渡口互相连通。</li><li>空格三面临池会自动灌满。</li><li>最小的云池每格 1 分，池边不算漏口。</li></ul>';
     }]
   ];
   function tutorial(keep) {
-    var last = step === PAGES.length - 1, isTry = PAGES[step][1] === tryPage, fig = step === 0 || step === 2 || isTry; // fig：带棋盘的页，横屏时左图右文
+    var last = step === PAGES.length - 1, isTry = PAGES[step][1] === tryPage;
+    nav('tut');
     if (isTry && !keep) tryReset();
-    (keep ? show : screen)(isTry ? 'try' : '', '<main class="page tut' + (fig ? ' fig' : '') + '"><div class="top"><span class="muted">' + (step + 1) + '/' + PAGES.length + '</span><h1>' + PAGES[step][0] + '</h1><button data-a="home">关闭</button></div><div class="body">' + PAGES[step][1]() + '</div>' +
+    (keep ? show : screen)(isTry ? 'try' : '', '<main class="page tut"><div class="top"><span class="muted">' + (step + 1) + '/' + PAGES.length + '</span><h1>' + PAGES[step][0] + '</h1><button data-a="home">关闭</button></div><div class="body">' + PAGES[step][1]() + '</div>' +
       '<div class="two"><button data-a="prev"' + (step ? '' : ' disabled') + '>上一页</button><button class="main" data-a="' + (last ? 'home' : 'next') + '">' + (last ? '完成' : '下一页') + '</button></div></main>');
   }
 
@@ -295,6 +387,7 @@
     resume: function () { sel = null; focus = null; play(); },
     mode: function (v) { var s = document.getElementById('seed').value; mode = v; store.set('mode', v); home(); document.getElementById('seed').value = s; },
     'new': function () { askNew(document.getElementById('seed').value.trim() || randomSeed(), mode); },
+    records: records, open: open, wipe: wipe, share: share,
     tutorial: function () { step = 0; tutorial(); },
     next: function () { step++; tutorial(); }, prev: function () { step--; tutorial(); },
     tryreset: function () { tryReset(); tutorial(true); }, tryturn: tryTurn, tryok: tryOk,
@@ -308,8 +401,8 @@
       if (n < 1 || n > last) return;
       at = n === last ? null : n; result();
     },
-    retry: function () { if (Date.now() < lockUntil) return; focus = null; newBest = false; start(g.seed, g.mode); },
-    again: function () { if (Date.now() < lockUntil) return; focus = null; newBest = false; start(randomSeed(), g.mode); }
+    retry: function () { if (Date.now() < lockUntil) return; askNew(g.seed, g.mode); },
+    again: function () { if (Date.now() < lockUntil) return; askNew(randomSeed(), g.mode); }
   };
   function key(el) { return el && el.dataset ? (el.dataset.c !== undefined ? '[data-c="' + el.dataset.c + '"]' : el.dataset.a ? '[data-a="' + el.dataset.a + '"]' + (el.dataset.v ? '[data-v="' + el.dataset.v + '"]' : '') : '') : ''; }
   function run(el) {
@@ -341,5 +434,10 @@
     else if (e.key === 'Escape') { if (sel) cancel(); }
     else if (e.key === 'Enter' && e.target === document.body && !e.repeat) { if (sel) confirm(); }
   });
+  // 刷新后总是回到首页，先清掉残留的历史标记
+  try { if (inside()) history.replaceState(null, ''); } catch (e) { /* 忽略 */ }
+  window.addEventListener('popstate', onPop);
+  window.addEventListener('hashchange', function () { if (takeLink()) { if (dlg.open) dlg.close(); home(); } });
+  takeLink();
   home();
 })();

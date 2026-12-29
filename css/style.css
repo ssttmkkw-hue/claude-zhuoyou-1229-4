@@ -110,7 +110,7 @@ svg{display:block}
 .tut{min-height:calc(100dvh - 20px)}
 .tut .body{flex:1;display:flex;flex-direction:column;gap:12px}
 .tut .body .board{width:min(100%,42vh);margin:0 auto}
-.tut h1{flex:1;font-size:22px;text-wrap:balance}.txt{display:grid;gap:10px;align-content:start}
+.tut h1{flex:1;font-size:22px;text-wrap:balance}.txt,.pic{display:grid;gap:10px;align-content:start}ul.txt{gap:0}
 .tut ul{margin:0;padding-left:1.2em}.tut li{margin:3px 0}
 .tut .say{min-height:50px;font-weight:600}
 .try .tut .body .board{width:min(100%,50vh)}
@@ -120,6 +120,8 @@ svg{display:block}
 table{table-layout:fixed;border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
 .vals td,.vals th{border:1px solid var(--line);text-align:center;padding:3px 0;font-size:14px;background:#fff;font-weight:400}
 .vals tr:last-child td{font-weight:700}
+.invite,.versus{background:#e2f6f3;border-left:5px solid var(--deep);border-radius:8px;padding:8px 12px;font-variant-numeric:tabular-nums}
+.page small,.invite{overflow-wrap:anywhere}
 .replay{display:grid;grid-template-columns:56px 1fr 56px;gap:8px;align-items:center;text-align:center;font-variant-numeric:tabular-nums}
 .list{display:grid;gap:4px}
 .list button,.list .sum{display:flex;justify-content:space-between;align-items:center;gap:8px;text-align:left;width:100%}
@@ -132,6 +134,8 @@ dialog{border:0;border-radius:16px;padding:18px;width:min(92vw,400px);max-height
 dialog::backdrop{background:rgba(16,50,64,.55)}
 dialog h2{font-size:20px;margin-bottom:6px}
 dialog p{margin-bottom:14px}
+dialog p:empty{display:none}
+dialog textarea{width:100%;font:inherit;font-size:16px;color:inherit;border:1.5px solid var(--line);border-radius:12px;padding:8px;margin-bottom:14px;overflow-wrap:anywhere}
 #toast{position:fixed;left:50%;top:calc(58px + env(safe-area-inset-top));transform:translateX(-50%);background:var(--ink);color:#fff;border-radius:12px;padding:9px 14px;font-size:14px;line-height:1.4;width:max-content;max-width:min(88vw,420px);opacity:0;pointer-events:none;transition:opacity .15s;z-index:5}
 #toast.on{opacity:1}
 
@@ -150,12 +154,13 @@ dialog p{margin-bottom:14px}
   .home h1{font-size:28px}
   .page.res .top,.home h1,.res .side,.home .side{grid-column:2}
   .page.tut{min-height:calc(100dvh - 16px);gap:8px}
-  .tut.fig{display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-rows:auto 1fr auto;gap:8px 14px}
-  .tut.fig .body{display:contents}
-  .tut.fig .body .board{grid-area:1/1/4/2;width:min(calc(100vh - 28px),52vw);align-self:start;position:sticky;top:8px}
-  .tut.fig>.top,.tut.fig>.two,.tut.fig .txt,.tut.fig .ctl{grid-column:2}
-  .tut.fig h1{font-size:20px}
-  .tut.fig .ctl{align-content:start}
+  .tut{display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-rows:auto 1fr auto;gap:8px 14px}
+  .tut .body{display:contents}
+  .tut .body .board,.tut .pic{grid-area:1/1/4/2;width:min(calc(100vh - 28px),52vw);align-self:start;position:sticky;top:8px}
+  .tut>.top,.tut>.two,.tut .txt,.tut .ctl{grid-column:2}
+  .tut h1{font-size:20px}
+  .tut .txt{font-size:15px;line-height:1.45;gap:4px}
+  .tut .ctl{align-content:start}
   .tut .demo{grid-template-columns:repeat(auto-fit,minmax(64px,1fr))}
   .tut .demo svg{width:48px}
 }
