@@ -10,7 +10,8 @@
     del: function (k) { delete mem[k]; try { localStorage.removeItem('yunduan.' + k); } catch (e) { /* 仅存内存 */ } }
   };
 
-  var g = null, sel = null, mode = store.get('mode'), lockUntil = 0, focus = null, newBest = false;
+  var g = null, sel = null, mode = store.get('mode'), lockUntil = 0, focus = null, newBest = false, at = null, byKey = false;
+  // at：结算回看的轮次，null 为终局；byKey：最近一次操作来自键盘
   if (!E.MODES[mode]) mode = 'base';
   // sel: {src, id, legal:{格:[朝向]}, c, k, backup}；backup 为改放前的本轮放置
 
@@ -46,16 +47,17 @@
   function home() {
     g = E.restore(store.get('game')); sel = null;
     var best = store.get('best') || {};
-    screen('', '<main class="home"><h1>云端送水</h1><div class="hero">' + A.board(sample(), { label: '一座已接通花园的浮岛' }) + '</div>' +
+    at = null;
+    screen('', '<main class="home"><h1>云端送水</h1><div class="hero">' + A.board(sample(), { label: '一座已接通花园的浮岛' }) + '</div><div class="side">' +
       (g && !g.done ? '<button class="main" data-a="resume">继续：' + E.MODES[g.mode].name + '第 ' + g.round + ' 轮</button>' : '') +
       '<div class="modes" role="group" aria-label="模式">' + Object.keys(E.MODES).map(function (k) {
         return '<button data-a="mode" data-v="' + k + '" aria-pressed="' + (k === mode) + '">' + E.MODES[k].name + '<small>' + E.MODES[k].rounds + ' 轮 · 最高 ' + (k in best ? best[k] : '—') + '</small></button>';
       }).join('') + '</div>' +
       '<div class="seed"><label for="seed">种子</label><input id="seed" maxlength="20" autocomplete="off" placeholder="留空则随机"></div>' +
-      '<div class="two"><button data-a="tutorial">图解教程</button><button class="' + (g && !g.done ? '' : 'main') + '" data-a="new">开始新局</button></div>' + (g && g.done ? '<button data-a="resume">查看上一局结算</button>' : '') + '</main>');
+      '<div class="two"><button data-a="tutorial">图解教程</button><button class="' + (g && !g.done ? '' : 'main') + '" data-a="new">开始新局</button></div>' + (g && g.done ? '<button data-a="resume">查看上一局结算</button>' : '') + '</div></main>');
   }
   function start(seed, m) {
-    g = E.newGame(seed, m); sel = null; lockUntil = 0;
+    g = E.newGame(seed, m); sel = null; lockUntil = 0; at = null;
     save(); play();
   }
   function askNew(seed, m) {
@@ -201,15 +203,20 @@
   }
   function num(p) { return p < 0 ? '−' + -p : String(p); }
   function result() {
-    var live = !g.done, grid = live ? E.board(g).grid : g.grid, s = E.score(grid, g.mode), rs = rows(s, g.mode);
-    var f = rs.filter(function (r) { return r.k === focus; })[0];
-    show('', '<main class="page"><div class="top"><h1>' + (live ? '当前 ' : '本局 ') + num(s.total) + ' 分</h1>' +
+    var live = !g.done, last = E.MODES[g.mode].rounds, now = live || at === null ? last : at;
+    var grid = live ? E.board(g).grid : g.grid.map(function (t) { return t && t.r <= now ? t : null; });
+    var total = live || now === last ? null : E.score(g.grid, g.mode).total, s = E.score(grid, g.mode), rs = rows(s, g.mode), mine = [];
+    if (total === null) total = s.total; else grid.forEach(function (t, c) { if (t && t.r === now) mine.push(c); });
+    var f = rs.filter(function (r) { return r.k === focus; })[0], cap = now === last ? '终局' : '第 ' + now + ' 轮后';
+    show('', '<main class="page res"><div class="top"><h1>' + (live ? '当前 ' : '本局 ') + num(total) + ' 分</h1>' +
       (live ? '<button class="main" data-a="back">返回对局</button>' : '<span class="muted">' + (newBest ? '新纪录 · ' : '') + E.MODES[g.mode].name + '<br>种子 ' + esc(g.seed) + '</span>') + '</div>' +
-      A.board(grid, { score: s, focus: f && f.c, leaks: s.leaks, label: '本局水路' }) +
+      A.board(grid, { score: s, focus: f && f.c, mine: mine, leaks: s.leaks, label: live ? '当前水路' : cap + '的水路' }) + '<div class="side">' +
+      (live ? '' : '<div class="replay" role="group" aria-label="按轮回看"><button data-a="step" data-v="-1" aria-label="上一轮"' + (now > 1 ? '' : ' disabled') + '>◀</button>' +
+        '<span aria-live="polite"><b>' + cap + '</b> · ' + num(s.total) + ' 分</span><button data-a="step" data-v="1" aria-label="下一轮"' + (now < last ? '' : ' disabled') + '>▶</button></div>') +
       '<p class="muted">点一项，可在图上看对应水路。</p><div class="list">' + rs.map(function (r) {
         return '<button data-a="focus" data-v="' + r.k + '" aria-pressed="' + (r === f) + '"><span>' + r.t + '<small>' + r.d + '</small></span><b class="' + (r.p < 0 ? 'neg' : '') + '">' + num(r.p) + '</b></button>';
-      }).join('') + '<div class="sum"><span>总分</span><b>' + num(s.total) + '</b></div></div>' +
-      (live ? '' : '<div class="two"><button data-a="retry">同种子重试</button><button class="main" data-a="again">新局</button></div><button data-a="home">回到首页</button>') + '</main>');
+      }).join('') + '<div class="sum"><span>' + (live || now === last ? '总分' : cap) + '</span><b>' + num(s.total) + '</b></div></div>' +
+      (live ? '' : '<div class="two"><button data-a="retry">同种子重试</button><button class="main" data-a="again">新局</button></div><button data-a="home">回到首页</button>') + '</div></main>');
   }
 
   /* ---------- 图解教程 ---------- */
@@ -249,7 +256,7 @@
 
   /* ---------- 事件 ---------- */
   var ACT = {
-    resume: function () { sel = null; play(); },
+    resume: function () { sel = null; focus = null; play(); },
     mode: function (v) { var s = document.getElementById('seed').value; mode = v; store.set('mode', v); home(); document.getElementById('seed').value = s; },
     'new': function () { askNew(document.getElementById('seed').value.trim() || randomSeed(), mode); },
     tutorial: function () { step = 0; tutorial(); },
@@ -259,6 +266,11 @@
     score: function () { sel = null; focus = null; result(); window.scrollTo(0, 0); },
     back: function () { focus = null; play(); },
     focus: function (v) { focus = focus === v ? null : v; result(); },
+    step: function (v) {
+      var last = E.MODES[g.mode].rounds, n = (at === null ? last : at) + +v;
+      if (n < 1 || n > last) return;
+      at = n === last ? null : n; result();
+    },
     retry: function () { focus = null; newBest = false; start(g.seed, g.mode); },
     again: function () { if (Date.now() < lockUntil) return; focus = null; newBest = false; start(randomSeed(), g.mode); }
   };
@@ -266,8 +278,10 @@
   function run(el) {
     var k = key(document.activeElement);
     if (el.dataset.c !== undefined) tap(+el.dataset.c); else ACT[el.dataset.a](el.dataset.v);
-    if (k && !dlg.open) { var n = app.querySelector(k); if (n && !n.disabled) n.focus({ preventScroll: true }); } // 重绘后保留键盘焦点
+    if (k && byKey && !dlg.open) { var n = app.querySelector(k); if (n && !n.disabled) n.focus({ preventScroll: true }); } // 重绘后保留键盘焦点
   }
+  document.addEventListener('pointerdown', function () { byKey = false; }, true);
+  document.addEventListener('keydown', function () { byKey = true; }, true);
   app.addEventListener('click', function (e) {
     var el = e.target.closest('button[data-a],[data-c][role=button]');
     if (el && !el.disabled) run(el);

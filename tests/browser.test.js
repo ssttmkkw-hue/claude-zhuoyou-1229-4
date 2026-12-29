@@ -51,6 +51,23 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   }
   console.log('✔ 四种手机尺寸：无横向溢出、按钮≥44px、无遮挡');
 
+  // 横屏手机：棋盘在左、操作在右
+  for (const [w, h] of [[568, 320], [667, 331], [844, 390], [932, 430]]) {
+    await size(w, h); await cmd('Page.navigate', { url }); await sleep(250); await layout('横屏首页' + w); await shot('land-home-' + w);
+    await click('[data-a=resume]'); await click('[data-v=d1]'); await click('[data-c][tabindex="0"]');
+    const r = await layout('横屏对局' + w); console.log(`  横屏 ${w}×${h} 棋格 ${r.cell.toFixed(1)}px`); await shot('land-play-' + w);
+    const b = await ev(`[document.querySelector('.stage').getBoundingClientRect().right,document.querySelector('.bar').getBoundingClientRect().left]`); A.ok(b[0] <= b[1], '横屏棋盘与操作区重叠');
+    await click('[data-a=score]'); await layout('横屏明细' + w); await click('[data-a=back]');
+  }
+  // 模拟刘海与底部横条：按钮不得进入安全区
+  for (const [w, h, i] of [[390, 844, { top: 47, bottom: 34, left: 0, right: 0 }], [844, 390, { top: 0, bottom: 21, left: 47, right: 47 }]]) {
+    await size(w, h); await cmd('Emulation.setSafeAreaInsetsOverride', { insets: i }); await cmd('Page.navigate', { url }); await sleep(250); await click('[data-a=resume]'); await layout('安全区' + w);
+    const b = await ev(`(()=>{const r=[...document.querySelectorAll('button,.board')].map(e=>e.getBoundingClientRect());return[Math.min(...r.map(x=>x.top)),innerWidth-Math.max(...r.map(x=>x.right)),innerHeight-Math.max(...r.map(x=>x.bottom)),Math.min(...r.map(x=>x.left))]})()`);
+    [i.top, i.right, i.bottom, i.left].forEach((v, k) => A.ok(b[k] >= v - .5, `安全区${w} 第${k}边 ${b[k]} < ${v}`)); await shot('safe-' + w);
+  }
+  await cmd('Emulation.setSafeAreaInsetsOverride', { insets: {} });
+  console.log('✔ 四种横屏尺寸与模拟安全区');
+
   // 退出确认、续局
   await click('[data-a=quit]'); await sleep(50); await shot('quit'); await click('#dlg .main'); A.equal(await ev('app.className'), 'play');
   await click('[data-a=quit]'); await click('#dlg button:nth-child(2)'); A.match(await text('.main'), /继续/);
@@ -99,6 +116,17 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     const sum = await ev(`[...document.querySelectorAll('.list button b')].reduce((a,b)=>a+Number(b.innerText.replace('−','-')),0)`); A.equal(sum, total);
     await click('[data-v=ch]'); A.equal(await ev(`document.querySelectorAll('.foc').length`), await ev(`Engine.score(${JSON.stringify(s.grid)},'${mode}').channel.length`));
     if (mode === 'base') await shot('focus');
+    await click('[data-v=ch]');
+    for (let r = rounds - 1; r >= 1; r--) { // 逐轮回看
+      await click('[data-a=step][data-v="-1"]');
+      const want = await ev(`Engine.score(${JSON.stringify(s.grid.map(t => t && t.r <= r ? t : null))},'${mode}').total`);
+      A.equal((await text('.sum b')).replace('−', '-'), String(want)); A.match(await text('h1'), new RegExp(String(Math.abs(total))));
+      A.equal(await ev(`document.querySelectorAll('.board .rn').length`), s.grid.filter(t => t && t.r <= r).length);
+      if (r === 3) { await layout('回看'); await shot('replay-' + mode); await size(844, 390); await layout('横屏回看'); await shot('land-replay-' + mode); await size(390, 844); }
+    }
+    A.equal(await ev(`document.querySelector('[data-a=step][data-v="-1"]').disabled`), true);
+    for (let r = 1; r < rounds; r++) await click('[data-a=step][data-v="1"]');
+    A.equal((await text('.sum b')).replace('−', '-'), String(total));
     await sleep(460); await click('[data-a=retry]'); const t = await state(); A.equal(t.seed, s.seed); A.equal(t.round, 1);
     console.log(`✔ ${mode} 全局 ${rounds} 轮：${total} 分；明细合计一致；同种子重试`);
   }
