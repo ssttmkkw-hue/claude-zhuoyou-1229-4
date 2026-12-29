@@ -7,7 +7,7 @@
 
 ## 启动
 
-双击 `index.html` 即可，手机和电脑都能玩，离线可用。也可直接用 GitHub Pages 发布仓库根目录。无依赖、无构建、无网络请求。
+双击 `index.html` 即可，手机和电脑都能玩，离线可用。在线版：https://ssttmkkw-hue.github.io/claude-zhuoyou-1229-4/ 。无依赖、无构建、无网络请求。
 
 ## 玩法
 
