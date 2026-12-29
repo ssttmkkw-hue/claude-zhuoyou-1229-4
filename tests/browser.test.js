@@ -60,7 +60,11 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   A.equal(JSON.stringify(await state()), saved);
   A.equal(await ev(`document.querySelector('[data-c="22"]').getAttribute('aria-label')`), '第2列第4行，弯水渠，水渠朝上、左');
   A.equal(await ev(`document.querySelector('[data-c="21"]').getAttribute('aria-label')`), '第1列第4行，直水渠，水渠朝右、左，左侧水渠花园已连通');
-  for (const [w, h] of [[568, 320], [844, 390]]) { await size(w, h); await goTry(); await layout('横屏试放' + w); await click('[data-c="22"]'); await click('[data-a=tryturn]'); await shot('land-try-' + w); }
+  for (const [w, h] of [[568, 320], [844, 390]]) { await size(w, h); await goTry(); await layout('横屏试放' + w); await click('[data-c="22"]'); await click('[data-a=tryturn]'); await shot('land-try-' + w);
+    A.ok(await ev('document.documentElement.scrollHeight<=innerHeight'), '横屏试放页需要滚动 ' + w);
+    await click('[data-a=home]'); await click('[data-a=tutorial]');
+    for (let i = 0; i < 7; i++) { await layout('横屏教程' + w + '-' + i); await shot(`land-tut-${w}-${i + 1}`); await click('.tut .two button:last-child'); }
+    await click('[data-a=tutorial]'); }
   await click('[data-a=home]');
   console.log('✔ 教程试放、棋格读屏文字');
 
@@ -132,6 +136,9 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await click('[data-v=ch]'); A.equal(await ev(`document.querySelectorAll('.foc').length`), await ev(`Engine.score(${JSON.stringify(s.grid)},'${mode}').channel.length`));
     if (mode === 'base') await shot('focus');
     await click('[data-v=ch]');
+    const read = await ev(`[...document.querySelectorAll('.board .cell[role=img]')].map(e=>[+e.dataset.c,e.getAttribute('aria-label'),e.hasAttribute('tabindex')])`); // 结算棋盘逐格可朗读
+    A.equal(read.length, s.grid.filter((t, c) => t || [1, 3, 5, 7, 13, 21, 27, 35, 41, 43, 45, 47].includes(c)).length);
+    read.forEach(([c, l, tab]) => { A.equal(tab, false); A.match(l, s.grid[c] ? /第\d轮/ : /空格.*花园/); });
     for (let r = rounds - 1; r >= 1; r--) { // 逐轮回看
       await click('[data-a=step][data-v="-1"]');
       const want = await ev(`Engine.score(${JSON.stringify(s.grid.map(t => t && t.r <= r ? t : null))},'${mode}').total`);

@@ -210,7 +210,7 @@
     var f = rs.filter(function (r) { return r.k === focus; })[0], cap = now === last ? '终局' : '第 ' + now + ' 轮后';
     show('', '<main class="page res"><div class="top"><h1>' + (live ? '当前 ' : '本局 ') + num(total) + ' 分</h1>' +
       (live ? '<button class="main" data-a="back">返回对局</button>' : '<span class="muted">' + (newBest ? '新纪录 · ' : '') + E.MODES[g.mode].name + '<br>种子 ' + esc(g.seed) + '</span>') + '</div>' +
-      A.board(grid, { score: s, focus: f && f.c, mine: mine, leaks: s.leaks, label: live ? '当前水路' : cap + '的水路' }) + '<div class="side">' +
+      A.board(grid, { score: s, focus: f && f.c, mine: mine, leaks: s.leaks, read: 1, label: live ? '当前水路' : cap + '的水路' }) + '<div class="side">' +
       (live ? '' : '<div class="replay" role="group" aria-label="按轮回看"><button data-a="step" data-v="-1" aria-label="上一轮"' + (now > 1 ? '' : ' disabled') + '>◀</button>' +
         '<span aria-live="polite"><b>' + cap + '</b> · ' + num(s.total) + ' 分</span><button data-a="step" data-v="1" aria-label="下一轮"' + (now < last ? '' : ' disabled') + '>▶</button></div>') +
       '<p class="muted">点一项，可在图上看对应水路。</p><div class="list">' + rs.map(function (r) {
@@ -258,15 +258,15 @@
 
   var step = 0, PAGES = [
     ['把花园连起来', function () {
-      return A.board(sample(), { label: '示例：花园已连通' }) + '<p>岛边有 12 座花园，6 座接水渠，6 座接铜管。同一张网络连通的花园越多，分数越高。连通后，花苞会开花。</p><p>基础局共 7 轮。</p>';
+      return A.board(sample(), { label: '示例：花园已连通' }) + '<div class="txt"><p>岛边有 12 座花园，6 座接水渠，6 座接铜管。同一张网络连通的花园越多，分数越高。连通后，花苞会开花。</p><p>基础局共 7 轮。</p></div>';
     }],
-    ['每轮四颗骰，都要放', function () {
+    ['四颗骰都要放', function () {
       return demo(E.DIE_A) + demo(E.DIE_B) + '<ul><li>三颗骰掷出直、弯、三通，一颗掷出跨线桥或泵站。</li><li>四颗骰能放就必须放。实在接不上的，骰上会显示 ✕，可以跳过。</li><li>本轮内可撤销或改放，结束本轮后固定。</li><li>泵站连接水渠和铜管。跨线桥只是交叉，两边不相通。</li></ul>';
     }],
     ['怎样算接上', function () {
       var gr = mini([[1, 0, 'channelI', 0], [1, 1, 'channelL', 0]]), s = E.score(gr, 'base');
       return A.board(gr, { legal: E.placements({ seed: '', mode: 'base', round: 1, grid: gr, cur: [], used: [] }, 's2'), leaks: s.leaks, label: '示例：可放置的位置' }) +
-        '<ul><li>每块至少一侧连到花园口，或已有水路。</li><li>水渠不能直接对接铜管。</li><li>黄色三角是漏口，说明那一端还没接上。</li></ul>';
+        '<div class="txt"><ul><li>每块至少一侧连到花园口，或已有水路。</li><li>水渠不能直接对接铜管。</li><li>黄色三角是漏口，说明那一端还没接上。</li></ul></div>';
     }],
     ['试放一块', tryPage],
     ['六条特殊水路', function () {
@@ -284,9 +284,9 @@
     }]
   ];
   function tutorial(keep) {
-    var last = step === PAGES.length - 1, isTry = PAGES[step][1] === tryPage;
+    var last = step === PAGES.length - 1, isTry = PAGES[step][1] === tryPage, fig = step === 0 || step === 2 || isTry; // fig：带棋盘的页，横屏时左图右文
     if (isTry && !keep) tryReset();
-    (keep ? show : screen)(isTry ? 'try' : '', '<main class="page tut"><div class="top"><span class="muted">' + (step + 1) + '/' + PAGES.length + '</span><button data-a="home">关闭</button></div><div class="body"><h1>' + PAGES[step][0] + '</h1>' + PAGES[step][1]() + '</div>' +
+    (keep ? show : screen)(isTry ? 'try' : '', '<main class="page tut' + (fig ? ' fig' : '') + '"><div class="top"><span class="muted">' + (step + 1) + '/' + PAGES.length + '</span><h1>' + PAGES[step][0] + '</h1><button data-a="home">关闭</button></div><div class="body">' + PAGES[step][1]() + '</div>' +
       '<div class="two"><button data-a="prev"' + (step ? '' : ' disabled') + '>上一页</button><button class="main" data-a="' + (last ? 'home' : 'next') + '">' + (last ? '完成' : '下一页') + '</button></div></main>');
   }
 
@@ -308,7 +308,7 @@
       if (n < 1 || n > last) return;
       at = n === last ? null : n; result();
     },
-    retry: function () { focus = null; newBest = false; start(g.seed, g.mode); },
+    retry: function () { if (Date.now() < lockUntil) return; focus = null; newBest = false; start(g.seed, g.mode); },
     again: function () { if (Date.now() < lockUntil) return; focus = null; newBest = false; start(randomSeed(), g.mode); }
   };
   function key(el) { return el && el.dataset ? (el.dataset.c !== undefined ? '[data-c="' + el.dataset.c + '"]' : el.dataset.a ? '[data-a="' + el.dataset.a + '"]' + (el.dataset.v ? '[data-v="' + el.dataset.v + '"]' : '') : '') : ''; }

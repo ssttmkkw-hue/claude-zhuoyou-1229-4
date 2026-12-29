@@ -84,10 +84,10 @@
     return a.join('，');
   }
 
-  /* opt: score, legal{格:朝向}, ghost{c,id,o}, focus[格], mine[格], live 可点 */
+  /* opt: score, legal{格:朝向}, ghost{c,id,o}, focus[格], mine[格], live 可点, read 只读但逐格可朗读 */
   function board(grid, opt) {
     opt = opt || {};
-    var S = U * E.N, wet = {}, on = {}, s = '';
+    var S = U * E.N, wet = {}, on = {}, edge = {}, s = '';
     (opt.score ? opt.score.nets : E.networks(grid)).forEach(function (n) {
       n.ports.forEach(function (p) {
         var c = p >> 2, t = grid[c];
@@ -101,6 +101,7 @@
     for (var i = 1; i < E.N; i++) gl += 'M' + i * U + ' 0V' + S + 'M0 ' + i * U + 'H' + S;
     s += layer('gridl', gl) + '<rect class="midl" x="200" y="200" width="300" height="300"/>';
     E.EXITS.forEach(function (x, i) {
+      edge[x.c] = 1;
       var cx = (x.c % 7) * U + 50, cy = (x.c / 7 | 0) * U + 50, dx = [0, 1, 0, -1][x.d], dy = [-1, 0, 1, 0][x.d];
       var a = (cx + dx * 50) + ',' + (cy + dy * 50), b = (cx + dx * 66) + ',' + (cy + dy * 66), d = 'M' + a + 'L' + b;
       s += '<g class="exit t">' + (x.t === 'R' ? layer('r1', d) + layer('r2', d) + layer('r3', d) : layer('p0', d) + layer('p1', d) + layer('p2', d)) + flower(cx + dx * 76, cy + dy * 76, on[i]) + '</g>';
@@ -117,6 +118,7 @@
       if (opt.focus && opt.focus.indexOf(c) >= 0) inner += '<rect class="foc" x="5" y="5" width="90" height="90" rx="8"/>';
       cells += '<g class="cell" data-c="' + c + '" transform="translate(' + x + ' ' + y + ')"' +
         (opt.live ? ' role="button" aria-label="' + describe(c, t, g, legal, opt.leaks || [], on) + '" tabindex="' + (legal || mine || g ? 0 : -1) + '"' : '') +
+        (opt.read && (t || edge[c]) ? ' role="img" aria-label="' + describe(c, t, null, 0, opt.leaks || [], on) + '"' : '') +
         '><rect class="hit" width="100" height="100"/>' + inner + '</g>';
     }
     s += cells;
@@ -125,7 +127,7 @@
       s += '<g class="leak' + (l.dead ? ' dead' : '') + '" transform="translate(' + x + ' ' + y + ')"><path d="M0-15L15 12H-15Z"/><path class="ex" d="M0-6V3M0 7V8"/></g>';
     });
     var V = S + RIM * 2;
-    return '<svg class="board" viewBox="' + -RIM + ' ' + -RIM + ' ' + V + ' ' + V + '"' + (opt.live ? ' role="group" aria-label="浮岛棋盘"' : ' role="img" aria-label="' + (opt.label || '水路图') + '"') + '>' + s + '</svg>';
+    return '<svg class="board" viewBox="' + -RIM + ' ' + -RIM + ' ' + V + ' ' + V + '"' + (opt.live ? ' role="group" aria-label="浮岛棋盘"' : ' role="' + (opt.read ? 'group' : 'img') + '" aria-label="' + (opt.label || '水路图') + '"') + '>' + s + '</svg>';
   }
   window.Art = { tile: tile, icon: icon, board: board, flower: flower };
 })();

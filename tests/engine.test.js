@@ -172,3 +172,61 @@ test('坏存档返回 null', () => {
   A.equal(E.restore(null), null); A.equal(E.restore({ v: 1 }), null);
   const s = E.newGame('a', 'base'); s.cur = [{ src: 'd0', c: 24, o: 0 }]; A.equal(E.restore(s), null);
 });
+
+/* 官方规则书的示例棋盘：每格写作「上右下左」端口，空格为 -。跨线桥与对边泵站端口相同，泵站加 * */
+const B = rows => {
+  const g = Array(49).fill(null);
+  rows.forEach((row, y) => row.trim().split(/\s+/).forEach((p, x) => {
+    if (p === '-') return;
+    const e = p.replace('*', ''), id = Object.keys(E.TILES).find(k => (k === 's5') === p.endsWith('*') && E.ORI[k].some(o => E.shape(k, o).e.join('') === e));
+    A.ok(id, `没有这种组件 ${x},${y} ${p}`); g[at(x, y)] = { id, o: ori(id, e), r: 1 };
+  }));
+  return g;
+};
+// 逐格拿起再放回：示例里的每一块都应是合法放置
+const legalBoard = g => g.forEach((t, c) => { if (!t || t.id === 'lake4') return; const h = g.slice(); h[c] = null; A.ok(E.options(h, c, t.id).includes(t.o), '不合法 ' + c); });
+
+test('规则书第 8、9 页示例：网络 32、公路 8、铁路 5、中心 6、错误 5', () => {
+  const g = B([
+    '-    R.R. -    P.P. RPRP -    -',
+    '.P.P RPRP .P.P PPRP R..P -    -',
+    '-    R.R. -    RR.. .R.R ..RR -',
+    '.R.R RR.R ..RR -    -    RRR. .R.R',
+    '-    -    R.R. .RP. RRRR RPPR -',
+    '.P.P .PPP R..P P.P. -    PP.. .P.P',
+    '-    P.R. -    PPP. .P.P ..RP -']);
+  legalBoard(g);
+  const s = E.score(g, 'base');
+  A.deepEqual(s.nets.map(n => n.exits.length), [6, 4]);
+  A.deepEqual([s.exits, s.channel.length, s.pipe.length, s.center.length, s.leaks.length, s.total], [32, 8, 5, 6, 5, 46]);
+});
+
+test('规则书第 11 页示例：短河两端到边得 8 分，胜过 7 格长河；错误 5', () => {
+  const g = B([
+    '-    .WW. W..W P.P. .WW. RWRW -',
+    '.P.P WPWP .PPP P..P W.W. RR.. RPPR',
+    '.W.W W..W P.P. -    WW.. ..WW P.P.',
+    '.RRR .R.R PRPR* -   .RR. WRWR PRPR',
+    'R.P. -    P.P. -    RPRP WPWP P.PP',
+    'PP.P ..RP PP.. ..PP R.R. -    PP..',
+    '-    R.R. -    P.P. RR.. ..RR -']);
+  legalBoard(g);
+  const s = E.score(g, 'river');
+  A.deepEqual([s.extraPts, s.extra.length, s.riverEnds, s.leaks.length], [8, 5, true, 5]);
+});
+
+test('规则书第 12 页示例：渡口连成 8 口与 4 口两网共 40 分，最小湖 3 分，中间格自动灌满', () => {
+  const g = B([
+    '-    R.P. -    PPP. .P.P R..P -',
+    '.P.P PP.P ..PP P.L. -    PPRR .P.P',
+    '.RR. .R.R PLLR -    .R.L R.RR -',
+    'RR.R .RRR .L.R LL.L ...L RR.. .R.R',
+    '-    R.RR -    -    -    ..L. -',
+    '.P.P RPRP .P.P .PPP .L.P LPRL .P.P',
+    '-    R.R. -    P.P. -    R.R. -']);
+  A.deepEqual(E.flood(g, 1), [at(3, 2)]);
+  legalBoard(g);
+  const s = E.score(g, 'lake');
+  A.deepEqual(s.nets.map(n => n.exits.length), [8, 4]);
+  A.deepEqual([s.exits, s.extraPts, s.leaks.length], [40, 3, 3]);
+});
