@@ -222,18 +222,53 @@
   /* ---------- 图解教程 ---------- */
   function mini(list) { var gr = new Array(49).fill(null); list.forEach(function (a) { gr[E.at(a[0], a[1])] = { id: a[2], o: a[3] }; }); return gr; }
   function demo(ids) { return '<div class="demo">' + ids.map(function (i) { return '<div>' + A.icon(i) + E.TILES[i].name + '</div>'; }).join('') + '</div>'; }
+  // 试放：独立的小棋盘，不影响对局与存档
+  var TRY = { id: 'channelL', c: E.at(1, 3) }, trial;
+  function tryReset() { trial = { grid: mini([[1, 0, 'channelI', 0], [1, 1, 'channelI', 0], [1, 2, 'channelI', 0], [0, 3, 'channelI', 1]]), c: null, k: 0, legal: {}, done: false };
+    trial.grid.forEach(function (t, c) { var a = E.options(trial.grid, c, TRY.id); if (a.length) trial.legal[c] = a.reverse(); }); // 接得最好的方向排在最后，留给玩家去转
+  }
+  function tryPage() {
+    var t = trial, ghost = t.c === null || t.done ? null : { c: t.c, id: TRY.id, o: t.legal[t.c][t.k] }, view = t.grid.slice();
+    if (ghost) view[t.c] = { id: ghost.id, o: ghost.o };
+    var s = E.score(view, 'base'), ok = s.linked === 2, hint;
+    if (t.done) hint = ok ? '接通了！两座花园都开花，网络得 ' + s.exits + ' 分。' : '放好了，但两座花园还没接通。点「重来」再试。';
+    else if (!ghost) hint = '用一块弯水渠接通两座花园。先点一个高亮格。';
+    else if (ok) hint = '两端都接上了，点「确认放置」。';
+    else if (t.c === TRY.c) hint = '再点一次，或按「旋转」，让它同时朝上和朝左。';
+    else hint = '这里能放，但接不通两座花园。点两处漏口之间的那一格。';
+    return A.board(t.done ? view : t.grid, { live: 1, legal: t.done ? null : t.legal, ghost: ghost, mine: t.done ? [t.c] : [], leaks: s.leaks }) +
+      '<div class="ctl"><p class="say" aria-live="polite">' + hint + '</p><div class="acts"><button data-a="tryreset"' + (ghost || t.done ? '' : ' disabled') + '>重来</button><button data-a="tryturn"' + (ghost && t.legal[t.c].length > 1 ? '' : ' disabled') + '>旋转</button><button class="main' + (ghost ? '' : ' off') + '" data-a="tryok"' + (ghost ? '' : ' disabled') + '>确认放置</button></div></div>';
+  }
+  function tryTap(c) {
+    if (trial.done) return toast('点「重来」可再试一次');
+    if (trial.c === c) return tryTurn();
+    if (!trial.legal[c]) return toast(trial.grid[c] ? '这一格已有组件' : '这里接不上');
+    trial.c = c; trial.k = 0; tutorial(true);
+  }
+  function tryTurn() {
+    if (trial.c === null || trial.done) return;
+    var n = trial.legal[trial.c].length;
+    if (n < 2) return toast('这一格只有一个可用方向');
+    trial.k = (trial.k + 1) % n; tutorial(true);
+  }
+  function tryOk() {
+    if (trial.c === null || trial.done) return;
+    trial.grid[trial.c] = { id: TRY.id, o: trial.legal[trial.c][trial.k] }; trial.done = true; tutorial(true);
+  }
+
   var step = 0, PAGES = [
     ['把花园连起来', function () {
       return A.board(sample(), { label: '示例：花园已连通' }) + '<p>岛边有 12 座花园，6 座接水渠，6 座接铜管。同一张网络连通的花园越多，分数越高。连通后，花苞会开花。</p><p>基础局共 7 轮。</p>';
     }],
     ['每轮四颗骰，都要放', function () {
-      return demo(E.DIE_A) + demo(E.DIE_B) + '<ul><li>三颗骰掷出直、弯、三通，一颗掷出跨线桥或泵站。</li><li>四颗骰能放就必须放。实在接不上的，骰上会显示 ✕，可以跳过。</li><li>泵站连接水渠和铜管。跨线桥只是交叉，两边不相通。</li></ul>';
+      return demo(E.DIE_A) + demo(E.DIE_B) + '<ul><li>三颗骰掷出直、弯、三通，一颗掷出跨线桥或泵站。</li><li>四颗骰能放就必须放。实在接不上的，骰上会显示 ✕，可以跳过。</li><li>本轮内可撤销或改放，结束本轮后固定。</li><li>泵站连接水渠和铜管。跨线桥只是交叉，两边不相通。</li></ul>';
     }],
     ['怎样算接上', function () {
       var gr = mini([[1, 0, 'channelI', 0], [1, 1, 'channelL', 0]]), s = E.score(gr, 'base');
       return A.board(gr, { legal: E.placements({ seed: '', mode: 'base', round: 1, grid: gr, cur: [], used: [] }, 's2'), leaks: s.leaks, label: '示例：可放置的位置' }) +
-        '<ul><li>每块至少一侧连到花园口，或已有水路。</li><li>水渠不能直接对接铜管。</li><li>点组件，点高亮格预览，再点一次或按「旋转」换方向，最后确认。</li><li>本轮内可撤销或改放，结束本轮后固定。</li></ul>';
+        '<ul><li>每块至少一侧连到花园口，或已有水路。</li><li>水渠不能直接对接铜管。</li><li>黄色三角是漏口，说明那一端还没接上。</li></ul>';
     }],
+    ['试放一块', tryPage],
     ['六条特殊水路', function () {
       return demo(E.SPECIALS) + '<ul><li>可在四颗骰之外加放，不强制。</li><li>每轮最多一条，全局最多三条。</li><li>每条只能用一次。</li></ul>';
     }],
@@ -248,9 +283,10 @@
         '<h2>云池，6 轮</h2>' + demo(['lake1', 'lake2', 'lake3', 'pierP', 'pierR', 'pierB']) + '<p>每轮多两颗云池骰，可放可不放。同一云池的渡口互相连通。空格三面临池会自动灌满。最小的云池每格 1 分，池边不算漏口。</p>';
     }]
   ];
-  function tutorial() {
-    var last = step === PAGES.length - 1;
-    screen('', '<main class="page tut"><div class="top"><span class="muted">' + (step + 1) + '/' + PAGES.length + '</span><button data-a="home">关闭</button></div><div class="body"><h1>' + PAGES[step][0] + '</h1>' + PAGES[step][1]() + '</div>' +
+  function tutorial(keep) {
+    var last = step === PAGES.length - 1, isTry = PAGES[step][1] === tryPage;
+    if (isTry && !keep) tryReset();
+    (keep ? show : screen)(isTry ? 'try' : '', '<main class="page tut"><div class="top"><span class="muted">' + (step + 1) + '/' + PAGES.length + '</span><button data-a="home">关闭</button></div><div class="body"><h1>' + PAGES[step][0] + '</h1>' + PAGES[step][1]() + '</div>' +
       '<div class="two"><button data-a="prev"' + (step ? '' : ' disabled') + '>上一页</button><button class="main" data-a="' + (last ? 'home' : 'next') + '">' + (last ? '完成' : '下一页') + '</button></div></main>');
   }
 
@@ -261,6 +297,7 @@
     'new': function () { askNew(document.getElementById('seed').value.trim() || randomSeed(), mode); },
     tutorial: function () { step = 0; tutorial(); },
     next: function () { step++; tutorial(); }, prev: function () { step--; tutorial(); },
+    tryreset: function () { tryReset(); tutorial(true); }, tryturn: tryTurn, tryok: tryOk,
     home: home, die: pick, rotate: rotate, confirm: confirm, end: end, quit: quit,
     undo: function () { if (sel) return cancel(); if (E.undo(g)) { save(); play(); } },
     score: function () { sel = null; focus = null; result(); window.scrollTo(0, 0); },
@@ -277,7 +314,7 @@
   function key(el) { return el && el.dataset ? (el.dataset.c !== undefined ? '[data-c="' + el.dataset.c + '"]' : el.dataset.a ? '[data-a="' + el.dataset.a + '"]' + (el.dataset.v ? '[data-v="' + el.dataset.v + '"]' : '') : '') : ''; }
   function run(el) {
     var k = key(document.activeElement);
-    if (el.dataset.c !== undefined) tap(+el.dataset.c); else ACT[el.dataset.a](el.dataset.v);
+    if (el.dataset.c !== undefined) (app.className === 'try' ? tryTap : tap)(+el.dataset.c); else ACT[el.dataset.a](el.dataset.v);
     if (k && byKey && !dlg.open) { var n = app.querySelector(k); if (n && !n.disabled) n.focus({ preventScroll: true }); } // 重绘后保留键盘焦点
   }
   document.addEventListener('pointerdown', function () { byKey = false; }, true);
@@ -289,9 +326,18 @@
   document.addEventListener('keydown', function (e) {
     if (dlg.open || e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.target.id === 'seed') { if (e.key === 'Enter' && !e.isComposing) ACT['new'](); return; }
-    if (app.className !== 'play') return;
-    if ((e.key === 'Enter' || e.key === ' ') && e.target.dataset && e.target.dataset.c !== undefined) { e.preventDefault(); run(e.target); }
-    else if (e.key === 'r' || e.key === 'R') rotate();
+    var cell = e.target.dataset && e.target.dataset.c, trying = app.className === 'try';
+    if (app.className !== 'play' && !trying) return;
+    var dir = ['ArrowUp', 'ArrowRight', 'ArrowDown', 'ArrowLeft'].indexOf(e.key);
+    if (dir >= 0 && cell !== undefined) { // 方向键在棋盘上逐格移动
+      e.preventDefault();
+      var to = E.near(+cell, dir);
+      if (to >= 0) app.querySelector('[data-c="' + to + '"]').focus({ preventScroll: true });
+      return;
+    }
+    if ((e.key === 'Enter' || e.key === ' ') && cell !== undefined) { e.preventDefault(); run(e.target); }
+    else if (e.key === 'r' || e.key === 'R') { if (trying) tryTurn(); else rotate(); }
+    else if (trying) return;
     else if (e.key === 'Escape') { if (sel) cancel(); }
     else if (e.key === 'Enter' && e.target === document.body && !e.repeat) { if (sel) confirm(); }
   });

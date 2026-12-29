@@ -64,6 +64,26 @@
     return '<g class="bloom">' + s + '<circle class="eye" cx="' + x + '" cy="' + y + '" r="5"/></g>';
   }
 
+  // 读屏文字：端口朝向、漏口、岛边花园
+  var DIR = ['上', '右', '下', '左'], KIND = { R: '水渠', P: '铜管', W: '溪流', L: '云池' };
+  function ports(id, o) {
+    var e = E.shape(id, o).e;
+    return ['R', 'P', 'W', 'L'].map(function (k) {
+      var d = DIR.filter(function (_, i) { return e[i] === k; });
+      return d.length ? KIND[k] + '朝' + d.join('、') : '';
+    }).filter(Boolean).join('，');
+  }
+  function describe(c, t, ghost, legal, leaks, on) {
+    var a = ['第' + (c % 7 + 1) + '列第' + ((c / 7 | 0) + 1) + '行'], g = ghost || t;
+    if (g) {
+      a.push((ghost ? '预览' : '') + E.TILES[g.id].name, ports(g.id, g.o));
+      leaks.forEach(function (l) { if (l.c === c) a.push(DIR[l.d] + '侧漏口' + (l.dead ? '，已堵死' : '')); });
+      if (!ghost && t.r) a.push('第' + t.r + '轮');
+    } else a.push(legal ? '可放置' : '空格');
+    E.EXITS.forEach(function (x, i) { if (x.c === c) a.push(DIR[x.d] + '侧' + KIND[x.t] + '花园' + (on[i] ? '已连通' : '')); });
+    return a.join('，');
+  }
+
   /* opt: score, legal{格:朝向}, ghost{c,id,o}, focus[格], mine[格], live 可点 */
   function board(grid, opt) {
     opt = opt || {};
@@ -95,9 +115,8 @@
         if (t.r) inner += '<text class="rn" x="13" y="24">' + t.r + '</text>';
       } else if (legal) inner += '<rect class="legal" x="6" y="6" width="88" height="88" rx="10"/><circle class="ldot" cx="50" cy="50" r="9"/>';
       if (opt.focus && opt.focus.indexOf(c) >= 0) inner += '<rect class="foc" x="5" y="5" width="90" height="90" rx="8"/>';
-      var label = '第' + (c % 7 + 1) + '列第' + ((c / 7 | 0) + 1) + '行，' + (g ? '预览' + E.TILES[g.id].name : t ? E.TILES[t.id].name : legal ? '可放置' : '空格');
       cells += '<g class="cell" data-c="' + c + '" transform="translate(' + x + ' ' + y + ')"' +
-        (opt.live ? ' role="button" aria-label="' + label + '" tabindex="' + (legal || mine || g ? 0 : -1) + '"' : '') +
+        (opt.live ? ' role="button" aria-label="' + describe(c, t, g, legal, opt.leaks || [], on) + '" tabindex="' + (legal || mine || g ? 0 : -1) + '"' : '') +
         '><rect class="hit" width="100" height="100"/>' + inner + '</g>';
     }
     s += cells;

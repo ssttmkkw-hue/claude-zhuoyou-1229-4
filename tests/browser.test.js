@@ -42,13 +42,28 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await cmd('Page.navigate', { url }); await sleep(250);
     await layout('首页' + w); await shot('home-' + w);
     await click('[data-a=tutorial]');
-    for (let i = 0; i < 6; i++) { await layout('教程' + w + '-' + i); if (w === 390 || w === 320) await shot(`tut-${w}-${i + 1}`); await click('.tut .two button:last-child'); }
+    for (let i = 0; i < 7; i++) { await layout('教程' + w + '-' + i); if (w === 390 || w === 320) await shot(`tut-${w}-${i + 1}`); await click('.tut .two button:last-child'); }
     await click('[data-v=lake]'); await ev(`document.querySelector('#seed').value='布局'`); await click('[data-a=new]');
     if (await ev('dlg.open')) await click('#dlg .risk');
     const r = await layout('对局' + w); console.log(`  ${w}×${h} 棋格 ${r.cell.toFixed(1)}px`);
     await click('[data-v=d0]'); await click('[data-c][tabindex="0"]'); await layout('预览' + w); await shot('play-' + w);
     await click('[data-a=confirm]');
   }
+  // 教程试放：先放错，再重来接通；不影响存档
+  const goTry = async () => { await cmd('Page.navigate', { url }); await sleep(250); await click('[data-a=tutorial]'); for (let i = 0; i < 3; i++) await click('[data-a=next]'); A.equal(await ev('app.className'), 'try'); };
+  await size(390, 844); await goTry();
+  const saved = JSON.stringify(await state());
+  await click('[data-c="5"]'); A.match(await text('.say'), /接不通/); await click('[data-a=tryok]'); A.match(await text('.say'), /还没接通/);
+  await click('[data-a=tryreset]'); await click('[data-c="22"]'); A.match(await text('.say'), /旋转/);
+  for (let i = 0; i < 4 && !/两端/.test(await text('.say')); i++) await click('[data-c="22"]');
+  await shot('try-preview'); await click('[data-a=tryok]'); A.match(await text('.say'), /得 4 分/); A.equal(await ev(`document.querySelectorAll('.bloom').length`), 2); await shot('try-done');
+  A.equal(JSON.stringify(await state()), saved);
+  A.equal(await ev(`document.querySelector('[data-c="22"]').getAttribute('aria-label')`), '第2列第4行，弯水渠，水渠朝上、左');
+  A.equal(await ev(`document.querySelector('[data-c="21"]').getAttribute('aria-label')`), '第1列第4行，直水渠，水渠朝右、左，左侧水渠花园已连通');
+  for (const [w, h] of [[568, 320], [844, 390]]) { await size(w, h); await goTry(); await layout('横屏试放' + w); await click('[data-c="22"]'); await click('[data-a=tryturn]'); await shot('land-try-' + w); }
+  await click('[data-a=home]');
+  console.log('✔ 教程试放、棋格读屏文字');
+
   console.log('✔ 四种手机尺寸：无横向溢出、按钮≥44px、无遮挡');
 
   // 横屏手机：棋盘在左、操作在右
@@ -132,9 +147,11 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   }
   // 键盘
   await ev(`document.querySelector('[data-v=d0]').focus()`);
-  const press = async key => { const k = { Enter: ['Enter', 13, '\r'], r: ['KeyR', 82, 'r'], Escape: ['Escape', 27] }[key]; for (const type of ['keyDown', 'keyUp']) await cmd('Input.dispatchKeyEvent', { type, key, code: k[0], windowsVirtualKeyCode: k[1], text: type === 'keyDown' ? k[2] : undefined }); };
+  const press = async key => { const k = { Enter: ['Enter', 13, '\r'], r: ['KeyR', 82, 'r'], Escape: ['Escape', 27], ArrowRight: ['ArrowRight', 39], ArrowDown: ['ArrowDown', 40] }[key]; for (const type of ['keyDown', 'keyUp']) await cmd('Input.dispatchKeyEvent', { type, key, code: k[0], windowsVirtualKeyCode: k[1], text: type === 'keyDown' ? k[2] : undefined }); };
   await press('Enter'); await ev(`document.querySelector('[data-c][tabindex="0"]').focus()`); await press('Enter'); await press('r');
   A.equal(await ev(`!!document.querySelector('[data-a=confirm]')`), true); await press('Escape'); A.equal(await ev(`!!document.querySelector('[data-a=confirm]')`), false);
+  await ev(`document.querySelector('[data-c="0"]').focus()`); await press('ArrowRight'); await press('ArrowDown'); A.equal(await ev('document.activeElement.dataset.c'), '8');
+  await press('ArrowDown'); await press('Enter'); A.equal(await ev('app.className'), 'play');
   console.log('✔ 键盘操作');
 
   await size(1280, 800, false); await layout('桌面'); await click('[data-v=d1]'); await shot('desktop');
